@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Robot vs Alien Duel</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: 'Arial', sans-serif;
+        }
+
+        #gameCanvas {
+            border: 3px solid #0f3460;
+            box-shadow: 0 0 30px rgba(0, 150, 255, 0.5);
+            max-width: 100%;
+            height: auto;
+        }
+
+        .controls {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            background: #e94560;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background: #c23652;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(233, 69, 96, 0.4);
+        }
+
+        button:disabled {
+            background: #555;
+            cursor: not-allowed;
+            transform: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="1200" height="600"></canvas>
+    <div class="controls">
+        <button id="startBtn">Start Duel</button>
+        <button id="resetBtn">Reset</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const resetBtn = document.getElementById('resetBtn');
+
+        let animationId;
+        let duelStarted = false;
+        let frame = 0;
+
+        // Characters
+        const robot = {
+            x: 150,
+            y: 350,
+            width: 80,
+            height: 120,
+            health: 100,
+            charging: false,
+            shooting: false,
+            laserX: 0
+        };
+
+        const alien = {
+            x: 950,
+            y: 350,
+            width: 90,
+            height: 110,
+            health: 100,
+            charging: false,
+            shooting: false,
+            plasmaX: 0
+        };
+
+        const particles = [];
+        const explosions = [];
+
+        // Draw background
+        function drawBackground() {
+            // Space background
+            ctx.fillStyle = '#0a0a1a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Stars
+            ctx.fillStyle = 'white';
+            for (let i = 0; i < 50; i++) {
+                const x = (i * 137 + frame * 0.5) % canvas.width;
+                const y = (i * 97) % canvas.height;
+                const size = (i % 3) + 1;
+                ctx.fillRect(x, y, size, size);
+            }
+
+            // Ground
+            ctx.fillStyle = '#1a1a3e';
+            ctx.fillRect(0, 470, canvas.width, 130);
+
+            // Grid lines on ground
+            ctx.strokeStyle = '#2a2a5e';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.width; i += 40) {
+                ctx.beginPath();
+                ctx.moveTo(i, 470);
+                ctx.lineTo(i, 600);
+                ctx.stroke();
+            }
+        }
+
+        // Draw robot
+        function drawRobot() {
+            const { x, y, width, height, charging, shooting } = robot;
+
+            // Body
+            ctx.fillStyle = charging ? '#00ffff' : '#4a9eff';
+            ctx.fillRect(x + 15, y + 30, 50, 60);
+
+            // Head
+            ctx.fillStyle = '#3a7ed9';
+            ctx.fillRect(x + 20, y, 40, 35);
+
+            // Eyes
+            ctx.fillStyle = charging ? '#ff0000' : '#ffff00';
+            ctx.fillRect(x + 25, y + 10, 10, 10);
+            ctx.fillRect(x + 45, y + 10, 10, 10);
+
+            // Arms
+            ctx.fillStyle = '#4a9eff';
+            ctx.fillRect(x, y + 35, 15, 40);
+            ctx.fillRect(x + 65, y + 35, 15, 40);
+
+            // Cannon arm (right)
+            if (charging || shooting) {
+                ctx.fillStyle = '#ff6b00';
+                ctx.fillRect(x + 65, y + 50, 25, 15);
+
+                if (shooting) {
+                    // Laser beam
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fillRect(x + 90, y + 55, robot.laserX - (x + 90), 5);
+
+                    // Laser glow
+                    ctx.shadowBlur = 20;
+                    ctx.shadowColor = '#ff0000';
+                    ctx.fillRect(x + 90, y + 55, robot.laserX - (x + 90), 5);
+                    ctx.shadowBlur = 0;
+                }
+            }
+
+            // Legs
+            ctx.fillStyle = '#3a7ed9';
+            ctx.fillRect(x + 20, y + 90, 18, 30);
+            ctx.fillRect(x + 42, y + 90, 18, 30);
+
+            // Health bar
+            ctx.fillStyle = '#333';
+            ctx.fillRect(x, y - 20, width, 10);
+            ctx.fillStyle = robot.health > 30 ? '#00ff00' : '#ff0000';
+            ctx.fillRect(x, y - 20, (width * robot.health) / 100, 10);
+        }
+
+        // Draw alien
+        function drawAlien() {
+            const { x, y, width, height, charging, shooting } = alien;
+
+            // Body (organic shape)
+            ctx.fillStyle = charging ? '#00ff00' : '#7fff00';
+            ctx.beginPath();
+            ctx.ellipse(x + 45, y + 60, 45, 50, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Head
+            ctx.fillStyle = '#6bef00';
+            ctx.beginPath();
+            ctx.ellipse(x + 45, y + 20, 35, 30, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Eyes
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.ellipse(x + 30, y + 15, 12, 18, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(x + 60, y + 15, 12, 18, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Eye gleam
+            ctx.fillStyle = charging ? '#ff0000' : '#00ff00';
+            ctx.fillRect(x + 28, y + 12, 5, 5);
+            ctx.fillRect(x + 58, y + 12, 5, 5);
+
+            // Tentacles/arms
+            ctx.strokeStyle = '#6bef00';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.moveTo(x + 10, y + 60);
+            ctx.quadraticCurveTo(x - 10, y + 70, x, y + 90);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(x + 80, y + 60);
+            ctx.quadraticCurveTo(x + 100, y + 70, x + 90, y + 90);
+            ctx.stroke();
+
+            // Weapon tentacle
+            if (charging || shooting) {
+                ctx.strokeStyle = '#ff00ff';
+                ctx.lineWidth = 10;
+                ctx.beginPath();
+                ctx.moveTo(x, y + 50);
+                ctx.lineTo(x - 30, y + 55);
+                ctx.stroke();
+
+                if (shooting) {
+                    // Plasma ball
+                    ctx.fillStyle = '#ff00ff';
+                    ctx.shadowBlur = 25;
+                    ctx.shadowColor = '#ff00ff';
+                    ctx.beginPath();
+                    ctx.arc(alien.plasmaX, y + 55, 15, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            }
+
+            // Health bar
+            ctx.fillStyle = '#333';
+            ctx.fillRect(x, y - 20, width, 10);
+            ctx.fillStyle = alien.health > 30 ? '#00ff00' : '#ff0000';
+            ctx.fillRect(x, y - 20, (width * alien.health) / 100, 10);
+        }
+
+        // Create particle effect
+        function createParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 8,
+                    vy: (Math.random() - 0.5) * 8,
+                    life: 60,
+                    color: color
+                });
+            }
+        }
+
+        // Create explosion
+        function createExplosion(x, y) {
+            explosions.push({
+                x: x,
+                y: y,
+                radius: 5,
+                maxRadius: 80,
+                life: 40
+            });
+        }
+
+        // Draw particles
+        function drawParticles() {
+            particles.forEach((p, index) => {
+                if (p.life <= 0) {
+                    particles.splice(index, 1);
+                    return;
+                }
+
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life / 60;
+                ctx.fillRect(p.x, p.y, 4, 4);
+                ctx.globalAlpha = 1;
+
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.2; // gravity
+                p.life--;
+            });
+        }
+
+        // Draw explosions
+        function drawExplosions() {
+            explosions.forEach((exp, index) => {
+                if (exp.life <= 0) {
+                    explosions.splice(index, 1);
+                    return;
+                }
+
+                ctx.strokeStyle = `rgba(255, ${100 + exp.life * 2}, 0, ${exp.life / 40})`;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(exp.x, exp.y, exp.radius, 0, Math.PI * 2);
+                ctx.stroke();
+
+                exp.radius += (exp.maxRadius - exp.radius) * 0.15;
+                exp.life--;
+            });
+        }
+
+        // Main animation loop
+        function animate() {
+            frame++;
+            drawBackground();
+
+            if (duelStarted) {
+                // Robot attack sequence
+                if (frame % 180 === 60) {
+                    robot.charging = true;
+                } else if (frame % 180 === 80) {
+                    robot.charging = false;
+                    robot.shooting = true;
+                    robot.laserX = robot.x + 90;
+                } else if (robot.shooting && robot.laserX < alien.x) {
+                    robot.laserX += 25;
+                } else if (robot.shooting && robot.laserX >= alien.x) {
+                    robot.shooting = false;
+                    if (alien.health > 0) {
+                        alien.health -= 15;
+                        createParticles(alien.x + 45, alien.y + 60, '#00ff00', 20);
+                        createExplosion(alien.x + 45, alien.y + 60);
+                    }
+                }
+
+                // Alien attack sequence
+                if (frame % 180 === 10) {
+                    alien.charging = true;
+                } else if (frame % 180 === 30) {
+                    alien.charging = false;
+                    alien.shooting = true;
+                    alien.plasmaX = alien.x;
+                } else if (alien.shooting && alien.plasmaX > robot.x + 80) {
+                    alien.plasmaX -= 15;
+                } else if (alien.shooting && alien.plasmaX <= robot.x + 80) {
+                    alien.shooting = false;
+                    if (robot.health > 0) {
+                        robot.health -= 15;
+                        createParticles(robot.x + 40, robot.y + 60, '#4a9eff', 20);
+                        createExplosion(robot.x + 40, robot.y + 60);
+                    }
+                }
+
+                // Check for winner
+                if (robot.health <= 0 || alien.health <= 0) {
+                    duelStarted = false;
+                    const winner = robot.health > 0 ? 'ROBOT' : 'ALIEN';
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 60px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${winner} WINS!`, canvas.width / 2, canvas.height / 2);
+
+                    if (robot.health <= 0) {
+                        createExplosion(robot.x + 40, robot.y + 60);
+                        createParticles(robot.x + 40, robot.y + 60, '#4a9eff', 50);
+                    } else {
+                        createExplosion(alien.x + 45, alien.y + 60);
+                        createParticles(alien.x + 45, alien.y + 60, '#00ff00', 50);
+                    }
+                }
+            }
+
+            drawRobot();
+            drawAlien();
+            drawParticles();
+            drawExplosions();
+
+            // Draw title when not started
+            if (!duelStarted && robot.health > 0 && alien.health > 0) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = '#ff0000';
+                ctx.font = 'bold 80px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('ROBOT VS ALIEN', canvas.width / 2, canvas.height / 2 - 40);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '30px Arial';
+                ctx.fillText('Press START DUEL to begin', canvas.width / 2, canvas.height / 2 + 20);
+            }
+
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Start button
+        startBtn.addEventListener('click', () => {
+            if (!duelStarted && robot.health > 0 && alien.health > 0) {
+                duelStarted = true;
+                frame = 0;
+                startBtn.disabled = true;
+            }
+        });
+
+        // Reset button
+        resetBtn.addEventListener('click', () => {
+            cancelAnimationFrame(animationId);
+            robot.health = 100;
+            alien.health = 100;
+            robot.charging = false;
+            robot.shooting = false;
+            alien.charging = false;
+            alien.shooting = false;
+            duelStarted = false;
+            frame = 0;
+            particles.length = 0;
+            explosions.length = 0;
+            startBtn.disabled = false;
+            animate();
+        });
+
+        // Start animation
+        animate();
+    </script>
+</body>
+</html>
